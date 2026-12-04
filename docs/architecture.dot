@@ -1,0 +1,112 @@
+// debtool-mcp architecture. Render with:
+//   dot -Tpng -Gdpi=160 docs/architecture.dot -o docs/architecture.png
+//   dot -Tsvg docs/architecture.dot -o docs/architecture.svg
+digraph debtool {
+    graph [
+        rankdir=LR,
+        splines=spline,
+        nodesep=0.35,
+        ranksep=0.65,
+        pad=0.3,
+        bgcolor="#ffffff",
+        fontname="DejaVu Sans",
+        fontsize=11,
+        label=<<b>debtool-mcp</b> — read-only Debian capability discovery over MCP>,
+        labelloc=t,
+        labeljust=c,
+    ];
+
+    node [
+        shape=box,
+        style="rounded,filled",
+        fillcolor="#ffffff",
+        color="#94a3b8",
+        penwidth=1.2,
+        fontname="DejaVu Sans",
+        fontsize=10,
+        margin="0.16,0.09",
+    ];
+
+    edge [
+        color="#64748b",
+        penwidth=1.1,
+        arrowsize=0.7,
+        fontname="DejaVu Sans",
+        fontsize=9,
+        fontcolor="#475569",
+    ];
+
+    subgraph cluster_clients {
+        label=<<b>MCP clients</b>>;
+        labeljust=l;
+        style="rounded,dashed";
+        color="#3b82f6";
+        fontcolor="#1d4ed8";
+
+        opencode [label="OpenCode", fillcolor="#eff6ff", color="#3b82f6"];
+        claude   [label="Claude Code", fillcolor="#eff6ff", color="#3b82f6"];
+        vibe     [label="Mistral Vibe", fillcolor="#eff6ff", color="#3b82f6"];
+    }
+
+    subgraph cluster_server {
+        label=<<b>debtool-mcp</b> — stdio JSON-RPC>;
+        labeljust=l;
+        style="rounded";
+        color="#22c55e";
+        fontcolor="#15803d";
+
+        tools [label=<<b>8 MCP tools</b><br/>search · card · man · provides<br/>plan · compare · status · refresh>, fillcolor="#f0fdf4", color="#22c55e"];
+        api   [label=<<b>api.py</b><br/>one service layer shared<br/>by CLI and MCP>, fillcolor="#f0fdf4", color="#22c55e"];
+        engine[label=<<b>query engine</b><br/>per-term FTS5 + intent weights<br/>cards · man excerpts>, fillcolor="#f0fdf4", color="#22c55e"];
+    }
+
+    subgraph cluster_index {
+        label=<<b>SQLite index</b> — built once, refreshed on change>;
+        labeljust=l;
+        style="rounded";
+        color="#f59e0b";
+        fontcolor="#b45309";
+
+        db [shape=cylinder, label=<<b>index.sqlite</b><br/>packages · binaries<br/>man pages · apps · services<br/>~277 MB>, fillcolor="#fef3c7", color="#f59e0b"];
+        cache [shape=cylinder, label=<<b>man cache</b><br/>fetched pages, keyed<br/>by path + mtime>, fillcolor="#fef3c7", color="#f59e0b"];
+    }
+
+    subgraph cluster_sources {
+        label=<<b>local metadata</b> — read-only>;
+        labeljust=l;
+        style="rounded";
+        color="#94a3b8";
+        fontcolor="#475569";
+
+        dpkg    [label="dpkg status", fillcolor="#f8fafc"];
+        apt     [label="apt-cache dumpavail", fillcolor="#f8fafc"];
+        lists   [label="dpkg .list files", fillcolor="#f8fafc"];
+        whatis  [label="man-db whatis", fillcolor="#f8fafc"];
+        desktop [label="desktop entries", fillcolor="#f8fafc"];
+        units   [label="systemd units\nD-Bus services", fillcolor="#f8fafc"];
+    }
+
+    helpers [label=<<b>optional helpers</b><br/>command-not-found · apt-file<br/>appstreamcli · tldr>, fillcolor="#faf5ff", color="#a855f7"];
+    sim     [label=<<b>apt-get -s</b><br/>simulation only>, fillcolor="#fff7ed", color="#f97316"];
+    user    [shape=note, style="filled", label=<<b>user</b> runs the printed<br/>sudo apt install …>, fillcolor="#fef2f2", color="#ef4444"];
+
+    // request path
+    opencode -> tools [label="stdio"];
+    claude   -> tools;
+    vibe     -> tools;
+    tools -> api [label="call"];
+    api -> engine;
+    engine -> db [label="SQL"];
+    engine -> cache [style=dashed];
+    db -> lists [style=dashed, label="index build", constraint=false];
+    db -> dpkg [style=dashed, constraint=false];
+    db -> apt [style=dashed, constraint=false];
+    db -> whatis [style=dashed, constraint=false];
+    db -> desktop [style=dashed, constraint=false];
+    db -> units [style=dashed, constraint=false];
+
+    // query-time extras
+    api -> helpers [style=dashed, label="providers", constraint=false];
+    tools -> sim [label="deb_install_plan", constraint=false];
+    sim -> user [style=dashed, label="command", constraint=false];
+}
