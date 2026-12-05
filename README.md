@@ -20,32 +20,113 @@ services, and never executes the tools it describes. `deb_install_plan` only
 simulates an install and prints the exact command for the user to run. The
 only file it writes is its own SQLite index under `~/.cache/debtool/`.
 
+## Architecture
+
+![debtool-mcp architecture](docs/architecture.png)
+
+Every arrow stays on the local machine. The index is built from already-local
+dpkg/apt/man/desktop/D-Bus metadata; each MCP call is a read-only SQL query,
+and `apt-get -s` is used only to *simulate* an install so the plan can show the
+exact command for the user to run. The diagram source is
+[`docs/architecture.dot`](docs/architecture.dot) — regenerate the image with:
+
+```bash
+dot -Tpng -Gdpi=130 docs/architecture.dot -o docs/architecture.png
+```
+
 ## Install
 
-Requirements: Debian/Ubuntu, Python ≥ 3.10, `dpkg`, `apt`, `man-db`.
+Requirements: Debian/Ubuntu (developed on trixie), Python ≥ 3.10, `dpkg`,
+`apt`, `man-db`.
+
+### From a checkout
 
 ```bash
-# from this directory
+git clone https://github.com/YannChemin/MCP_Debian_tools.git
+cd MCP_Debian_tools
 uv tool install .
-# or
-pipx install .
+# or: pipx install .
 ```
 
-Then build the index once:
+### Straight from Git
 
 ```bash
-debtool refresh          # ~10 s on a typical desktop
-debtool status
+uv tool install git+https://github.com/YannChemin/MCP_Debian_tools
 ```
 
-`debtool refresh --scope installed` builds a much smaller, faster index that
-contains only installed packages (available-package search is then disabled).
+Both routes install `debtool` and `debtool-mcp` into `~/.local/bin` inside an
+isolated environment, so they do not touch the system Python. Upgrade with
+`uv tool upgrade debtool-mcp`, remove with `uv tool uninstall debtool-mcp`.
 
-## MCP client configuration
+### Build the index
 
-The entry point is `debtool-mcp` and speaks MCP over stdio.
+```bash
+debtool status           # builds on first use if the index is missing
+debtool refresh          # or force it now: ~9 s, ~277 MB
+debtool search "extract text from pdf"
+```
 
-Generic JSON (Claude Desktop, most clients):
+The index is rebuilt automatically when dpkg or apt metadata changes
+(`DEBTOOL_AUTO_REFRESH=0` disables that). `debtool refresh --scope installed`
+produces a much smaller index with installed packages only; available-package
+search is then disabled.
+
+## Connect an MCP client
+
+`debtool-mcp` speaks MCP over stdio. One binary, three one-line registrations.
+
+### OpenCode
+
+```bash
+opencode mcp add --global debtool -- debtool-mcp
+opencode mcp list          # debtool  connected
+```
+
+That writes to `~/.config/opencode/opencode.json` (omit `--global` for a
+project-local `opencode.json`). The JSON it produces:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "debtool": {
+        "type": "local",
+        "command": ["debtool-mcp"]
+      }
+    }
+  }
+}
+```
+
+Configs authored before the `servers` wrapper place entries directly under
+`mcp` (`"mcp": { "debtool": { … } }`); OpenCode still reads that layout.
+
+### Claude Code
+
+```bash
+claude mcp add --scope user debtool -- debtool-mcp
+claude mcp list            # debtool: … - ✔ Connected
+```
+
+This writes a `mcpServers` entry to the user scope in `~/.claude.json`.
+
+### Mistral Vibe
+
+```bash
+vibe mcp add --transport stdio --command debtool-mcp debtool
+```
+
+This adds to `~/.vibe/config.toml`:
+
+```toml
+mcp_servers = [
+    { name = "debtool", transport = "stdio", command = "debtool-mcp" },
+]
+```
+
+### Claude Desktop and other clients
+
+Most clients read the same `mcpServers` shape:
 
 ```json
 {
@@ -58,35 +139,36 @@ Generic JSON (Claude Desktop, most clients):
 }
 ```
 
-OpenCode (`opencode.json`):
+### When the client cannot find the binary
+
+GUI clients often start with a minimal `PATH` that excludes `~/.local/bin`.
+Use the absolute path:
 
 ```json
 {
-  "mcp": {
+  "mcpServers": {
     "debtool": {
-      "type": "local",
-      "command": ["debtool-mcp"],
-      "enabled": true
+      "command": "/home/you/.local/bin/debtool-mcp",
+      "args": []
     }
   }
 }
 ```
 
-If `debtool-mcp` is not on the client's `PATH`, use an absolute path or run it
-through `uv`:
+Or run it from the source tree without installing:
 
 ```json
 {
   "mcpServers": {
     "debtool": {
       "command": "uv",
-      "args": ["run", "--directory", "/home/yann/dev/MCP_Debian_tools", "debtool-mcp"]
+      "args": ["run", "--directory", "/path/to/MCP_Debian_tools", "debtool-mcp"]
     }
   }
 }
 ```
 
-For HTTP/SSE instead of stdio:
+### HTTP instead of stdio
 
 ```bash
 debtool serve --transport streamable-http --host 127.0.0.1 --port 8000
